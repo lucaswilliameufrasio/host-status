@@ -49,9 +49,39 @@ JSON pequeno, todos os campos opcionais:
 Numa pasta com o binário `host-status`, `deploy/host-status.service`, `deploy/install-linux.sh` e a configuração como `config.json`:
 
 ```bash
-sudo bash install-linux.sh             # ou: su - -c 'bash /caminho/install-linux.sh'
-sudo bash install-linux.sh --rollback
+bash install-linux.sh                  # escolhe sudo, doas, su ou pkexec disponível
+bash install-linux.sh --root=su        # escolha explícita; também aceita sudo, doas e pkexec
+bash install-linux.sh --rollback       # remove o serviço e tenta religar o painel antigo
 ```
+
+O instalador precisa de Linux com systemd.
+A escolha automática considera comandos disponíveis, não a distribuição nem privilégios
+configurados. Se o método escolhido não funcionar, escolha outro explicitamente. A
+autenticação continua sujeita às políticas da máquina e pode exigir terminal interativo.
+Quando `lan_devices` está ativo, instale previamente `fping` e a base IEEE OUI pelos
+pacotes da distribuição; o instalador não altera pacotes automaticamente. Antes de
+executá-lo, revise os efeitos abaixo: `--rollback` remove o serviço, não restaura o
+binário da versão anterior.
+
+Para instalar por SSH, execute o assistente a partir deste repositório:
+
+```bash
+make deploy
+```
+
+Ele pergunta se o acesso será por alias ou usuário/endereço, detecta x86_64 ou ARM64,
+oferece compilar com `mise` e `cargo-zigbuild` (exige o alvo Rust correspondente) e
+permite manter a configuração existente, criar uma básica ou escolher um arquivo.
+A configuração básica expõe a página apenas no próprio host. Depois pergunta o método
+de acesso root e pede confirmação antes de transferir ou instalar. É necessário um
+terminal interativo; credenciais são solicitadas pelo SSH ou pelo mecanismo escolhido.
+
+O assistente usa o instalador descrito acima e substitui o unit e a configuração do
+host. Pode alterar firewall e serviços antigos; não oferece rollback para a versão
+anterior nem atualização sem interrupção. Ele lê a configuração existente no início:
+não a edite simultaneamente ao deploy. Arquivos transferidos ficam numa pasta temporária
+informada pelo comando. Para uso avançado, `bash deploy/ssh-linux.sh --help` mostra
+as opções não interativas de parâmetros (a confirmação continua interativa).
 
 Roda como root, porque o journal do sshd, `sshd -T`, o fail2ban e o dono de cada porta só aparecem para root. O unit fecha o resto: sistema de arquivos só leitura (exceto `/var/lib/host-status`), sem novos privilégios, até 64 MB de memória e 20% de CPU. O instalador desliga o painel antigo em Python (timer e Caddy) quando encontra, libera a porta na `tailscale0` se o ufw estiver ativo (ou só para `100.64.0.0/10` no firewalld), e para o serviço se a porta abrir em todas as interfaces.
 

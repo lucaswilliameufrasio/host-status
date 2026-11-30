@@ -29,6 +29,8 @@ fn main() {
     let mut data: Option<PathBuf> = None;
     let mut once = false;
     let mut check_only = false;
+    let mut config_lan_devices = false;
+    let mut config_binds = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -36,6 +38,14 @@ fn main() {
             "--data" => data = args.next().map(PathBuf::from),
             "--once" => once = true,
             "--check-config" => check_only = true,
+            "--config-lan-devices" => {
+                check_only = true;
+                config_lan_devices = true;
+            }
+            "--config-binds" => {
+                check_only = true;
+                config_binds = true;
+            }
             "--diagnose" => {
                 for line in platform::diagnose() {
                     println!("{line}");
@@ -67,7 +77,15 @@ fn main() {
                 std::process::exit(2);
             }
         }
-        println!("configuração ok");
+        if config_binds {
+            for bind in &config.bind {
+                println!("{bind}");
+            }
+        } else if config_lan_devices {
+            println!("{}", config.lan_devices);
+        } else {
+            println!("configuração ok");
+        }
         return;
     }
     // SAFETY: geteuid só lê o id efetivo do processo.

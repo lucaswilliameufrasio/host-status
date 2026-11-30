@@ -1,20 +1,59 @@
 #!/bin/bash
-# Instala o host-status num Linux com systemd. Rodar como root, da pasta que tem
+# Instala o host-status num Linux com systemd, da pasta que tem
 # host-status (binário), host-status.service e config.json.
-#   sudo bash install-linux.sh             instala ou atualiza
-#   sudo bash install-linux.sh --rollback  remove e religa o painel antigo, se havia
+#   bash install-linux.sh                  instala ou atualiza
+#   bash install-linux.sh --root=su        usa su para obter root
+#   bash install-linux.sh --rollback       remove e religa o painel antigo, se havia
 set -euo pipefail
 
 SOURCE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="$SOURCE/$(basename "$0")"
 STATE=/var/lib/host-status
 MIGRATED="$STATE/painel-antigo.txt"
 
+root_method=auto
+action=install
+for arg in "$@"; do
+  case "$arg" in
+    --root=auto|--root=sudo|--root=doas|--root=su|--root=pkexec)
+      root_method="${arg#--root=}"
+      ;;
+    --rollback)
+      action=rollback
+      ;;
+    --help|-h)
+      echo "uso: bash install-linux.sh [--root=auto|sudo|doas|su|pkexec] [--rollback]"
+      exit 0
+      ;;
+    *)
+      echo "opção desconhecida: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
 if [ "$(id -u)" -ne 0 ]; then
-  echo "rode como root: sudo bash $0 $*" >&2
-  exit 1
+  if [ "$root_method" = auto ]; then
+    for candidate in sudo doas su pkexec; do
+      if command -v "$candidate" >/dev/null 2>&1; then
+        root_method="$candidate"
+        break
+      fi
+    done
+  fi
+  if [ "$root_method" = auto ] || ! command -v "$root_method" >/dev/null 2>&1; then
+    echo "não encontrei o método de acesso root; execute como root ou escolha --root=sudo|doas|su|pkexec" >&2
+    exit 1
+  fi
+  echo "acesso root via $root_method; a autenticação pode ser solicitada pelo sistema" >&2
+  if [ "$root_method" = su ]; then
+    printf -v root_command '%q ' /bin/bash "$SCRIPT" "$@"
+    exec su -s /bin/bash - -c "$root_command"
+  fi
+  exec "$root_method" /bin/bash "$SCRIPT" "$@"
 fi
 
-if [ "${1:-}" = "--rollback" ]; then
+if [ "$action" = rollback ]; then
   systemctl disable --now host-status.service 2>/dev/null || true
   rm -f /etc/systemd/system/host-status.service
   systemctl daemon-reload
@@ -45,13 +84,15 @@ chmod 0755 "$SOURCE/host-status"
 "$SOURCE/host-status" --version
 "$SOURCE/host-status" --config "$SOURCE/config.json" --check-config
 
-if grep -q '"lan_devices": *true' "$SOURCE/config.json"; then
+lan_devices="$("$SOURCE/host-status" --config "$SOURCE/config.json" --config-lan-devices)"
+if [ "$lan_devices" = true ]; then
   missing=""
   command -v fping >/dev/null || missing="$missing fping"
   [ -f /usr/share/ieee-data/oui.txt ] || [ -f /var/lib/ieee-data/oui.txt ] || missing="$missing ieee-data"
   if [ -n "$missing" ]; then
-    echo "== instalando:$missing"
-    DEBIAN_FRONTEND=noninteractive apt-get install -y $missing
+    echo "dependências opcionais ausentes:$missing" >&2
+    echo "instale os pacotes equivalentes da distribuição e execute novamente; nenhum pacote foi instalado automaticamente" >&2
+    exit 1
   fi
 fi
 
@@ -98,8 +139,9 @@ systemctl daemon-reload
 systemctl enable host-status.service >/dev/null
 systemctl restart host-status.service
 
-loopback="$(grep -oE '"127\.0\.0\.1:[0-9]+"' "$SOURCE/config.json" | head -n 1 | tr -d '"')"
-tailscale_port="$(grep -oE '"tailscale:[0-9]+"' "$SOURCE/config.json" | head -n 1 | grep -oE '[0-9]+' || true)"
+binds="$("$SOURCE/host-status" --config "$SOURCE/config.json" --config-binds)"
+loopback="$(printf '%s\n' "$binds" | grep -m1 -E '^127\.0\.0\.1:[0-9]+$' || true)"
+tailscale_port="$(printf '%s\n' "$binds" | grep -m1 -E '^tailscale:[0-9]+$' | cut -d: -f2 || true)"
 if [ -n "$loopback" ]; then
   for path in live.json current.json; do
     ok=""
