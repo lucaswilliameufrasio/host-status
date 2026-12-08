@@ -1,0 +1,19 @@
+name: Release
+
+# Push em main: se o VERSION ainda não tem tag, o workflow cria a tag e publica.
+# Push de tag: publica direto.
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: lucaswilliameufrasio/release-workflows/.github/workflows/rust-tag-release.yml@v1
+    with:
+      tool: host-status
